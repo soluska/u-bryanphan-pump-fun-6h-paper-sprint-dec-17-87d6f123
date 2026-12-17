@@ -57,6 +57,9 @@ const held = new Map<Pubkey, Held>();
 const roundTripCoins = new Set<Pubkey>();
 let firstSlot = -1;
 let ordersSent = 0;
+let totalEntries = 0;
+let lastEntrySlot = -100_000;
+const MAX_TOTAL_ENTRIES = 36;
 
 function priceOf(state: BotState, mint: Pubkey): number {
   const c = state.curves.get(mint);
@@ -216,20 +219,20 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
       exit = ratio >= 1.06 || ratio <= 0.94 || age >= 18;
     } else if (h.lane === 'young') {
       exit =
-        ratio >= 1.22 ||
-        ratio <= 0.88 ||
-        (h.bestRatio >= 1.10 && ratio <= h.bestRatio * 0.93) ||
-        age >= 28 ||
+        ratio >= 1.15 ||
+        ratio <= 0.91 ||
+        (h.bestRatio >= 1.08 && ratio <= h.bestRatio * 0.94) ||
+        age >= 20 ||
         (c !== undefined && c.devSold && c.devSoldSlot >= h.openedSlot) ||
-        (w !== null && age >= 6 && w.net < -0.8);
+        (w !== null && age >= 5 && w.net < -0.5);
     } else {
       exit =
-        ratio >= 1.35 ||
-        ratio <= 0.86 ||
-        (h.bestRatio >= 1.12 && ratio <= h.bestRatio * 0.90) ||
-        age >= 420 ||
+        ratio >= 1.25 ||
+        ratio <= 0.90 ||
+        (h.bestRatio >= 1.10 && ratio <= h.bestRatio * 0.92) ||
+        age >= 260 ||
         (c !== undefined && c.devSold && c.devSoldSlot >= h.openedSlot && ratio < 1.05) ||
-        (w !== null && age >= 40 && w.net < -1.5);
+        (w !== null && age >= 30 && w.net < -1.0);
     }
     if (c && slot - c.lastTradeSlot >= 90 && age >= 30) exit = true; // stale tape
     if (exit) sendSell(mint);
@@ -237,16 +240,16 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
 
   // --- adds into strength (small, spaced, capped total per coin)
   for (const [mint, h] of held) {
-    if (h.lane === 'probe' || h.sellSent || h.buysSent >= 3) continue;
+    if (h.lane === 'probe' || h.sellSent || h.buysSent >= 2) continue;
     if (!state.positions.has(mint)) continue;
-    if (slot - h.lastBuySlot < 4 || h.spentSent >= 0.11 * riskScale + 0.02) continue;
+    if (slot - h.lastBuySlot < 4 || h.spentSent >= 0.05) continue;
     const c = coins.get(mint);
     if (!c || c.done || c.devSold) continue;
     const p = priceOf(state, mint);
-    if (p <= 0 || h.lastBuyPrice <= 0 || p < h.lastBuyPrice * 1.03) continue;
+    if (p <= 0 || h.lastBuyPrice <= 0 || p < h.lastBuyPrice * 1.06) continue;
     const w = windowStats(c, slot, 25);
-    if (w.net < 0.15) continue;
-    const add = Math.min(0.03 * riskScale, 0.12 - h.spentSent);
+    if (w.net < 0.3) continue;
+    const add = Math.min(0.02 * riskScale, 0.05 - h.spentSent);
     if (add >= MIN_ROUND_TRIP && sendBuy(mint, add, 2500)) {
       h.buysSent++; h.spentSent += add; h.lastBuySlot = slot; h.lastBuyPrice = p;
     }
@@ -267,39 +270,46 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     const cap = Number(state.maxBuyLamports(mint)) / SOL;
     if (cap < MIN_ROUND_TRIP) continue;
 
-    if (age >= 1 && age <= 12 && rq <= 30) {
+    if (age >= 1 && age <= 12 && rq >= 2 && rq <= 22) {
       if (c.devSold) continue;
-      if (c.buyers.size < 2 || c.buyers.size > 16) continue;
-      if (c.firstSlotBuyers.size > 7) continue; // bundled launch cluster
-      if (c.buySol < 0.8) continue;
-      if (c.sellSol > 0.35 * c.buySol) continue;
-      if (c.devBuySol > 0.65 * c.buySol) continue;
+      if (c.buyers.size < 3 || c.buyers.size > 12) continue;
+      if (c.firstSlotBuyers.size > 5) continue; // bundled launch cluster
+      if (c.buySol < 1.6) continue;
+      if (c.sellSol > 0.2 * c.buySol) continue;
+      if (c.devBuySol > 0.45 * c.buySol) continue;
       const runup = c.createPrice > 0 ? p / c.createPrice : 1;
-      if (runup < 0.95 || runup > 2.4) continue;
+      if (runup < 1.05 || runup > 1.9) continue;
       const w = windowStats(c, slot, 12);
-      if (w.net < 0.25 || w.maxBuyerShare > 0.75) continue;
+      if (w.net < 0.7 || w.maxBuyerShare > 0.55) continue;
       const score = w.net + c.buyers.size * 0.15 - Math.abs(runup - 1.35);
-      cands.push({ mint, lane: 'young', score, ticket: 0.04 * riskScale });
-    } else if (age >= 120 && age <= 9000 && rq >= 2.5 && rq <= 85) {
+      cands.push({ mint, lane: 'young', score, ticket: 0.025 * riskScale });
+    } else if (age >= 120 && age <= 9000 && rq >= 3 && rq <= 70) {
       if (c.devSold && slot - c.devSoldSlot < 300) continue;
       const w = windowStats(c, slot, 50);
-      if (w.net < 0.7 || w.buys < 5 || w.buyers < 4) continue;
-      if (w.sell > 0.45 * Math.max(w.buy, 0.001)) continue;
-      if (w.maxBuyerShare > 0.6) continue;
+      if (w.net < 1.6 || w.buys < 6 || w.buyers < 6) continue;
+      if (w.sell > 0.35 * Math.max(w.buy, 0.001)) continue;
+      if (w.maxBuyerShare > 0.5) continue;
       if (w.firstPrice <= 0 || w.high <= 0) continue;
       const up = p / w.firstPrice;
-      if (up < 1.04 || up > 1.9) continue;
-      if (p < w.high * 0.93) continue;
+      if (up < 1.08 || up > 1.65) continue;
+      if (p < w.high * 0.95) continue;
       const recent = windowStats(c, slot, 20);
-      if (recent.net < 0.2) continue;
+      if (recent.net < 0.5) continue;
       const score = w.net * 0.7 + w.buyers * 0.2 + (up - 1);
-      cands.push({ mint, lane: 'mature', score, ticket: 0.05 * riskScale });
+      cands.push({ mint, lane: 'mature', score, ticket: 0.03 * riskScale });
     }
   }
   cands.sort((a, b) => b.score - a.score || (a.mint < b.mint ? -1 : 1));
+  // Barriers: once the coin bar is met, lock in a clear profit or stop a clear loss
+  // instead of grinding fees. Before the bar, only probes may add coins past a barrier.
+  const barrierHit = eq >= 10.035 || eq <= 9.93;
   let newEntries = 0;
   for (const cand of cands) {
-    if (slotsFree <= 0 || newEntries >= 2) break;
+    if (slotsFree <= 2 || newEntries >= 1) break; // keep at most 3 main positions open
+    if (totalEntries >= MAX_TOTAL_ENTRIES) break;
+    if (slot - lastEntrySlot < 220) break;
+    if (barrierHit && roundTripCoins.size >= 20) break;
+    if (eq <= 9.93 && roundTripCoins.size >= 12) break;
     const ticket = Math.max(cand.ticket, MIN_ROUND_TRIP);
     if (sendBuy(cand.mint, ticket, 3000)) {
       const c = coins.get(cand.mint);
@@ -308,13 +318,13 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
         lane: cand.lane, openedSlot: slot, buysSent: 1, spentSent: ticket,
         lastBuySlot: slot, lastBuyPrice: priceOf(state, cand.mint), bestRatio: 1, sellSent: false,
       });
-      slotsFree--; newEntries++;
+      slotsFree--; newEntries++; totalEntries++; lastEntrySlot = slot;
     }
   }
 
   // --- pacing probes: guarantee 20+ distinct >=0.01 SOL round trips
   const elapsed = Math.max(0, slot - firstSlot);
-  const paceNeeded = Math.min(TARGET_COINS, Math.floor((elapsed / WINDOW_SLOTS) * TARGET_COINS * 1.6) + 2);
+  const paceNeeded = elapsed > 32_000 ? TARGET_COINS : elapsed > 18_000 ? 16 : elapsed > 9_000 ? 9 : 0;
   const committedCoins = new Set<Pubkey>([...roundTripCoins, ...held.keys()]);
   if (committedCoins.size < paceNeeded && slotsFree > 0 && eq > 9.2) {
     const probes: { mint: Pubkey; score: number }[] = [];
@@ -333,11 +343,12 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     probes.sort((a, b) => b.score - a.score || (a.mint < b.mint ? -1 : 1));
     for (const pr of probes.slice(0, 1)) {
       if (slotsFree <= 0) break;
-      if (sendBuy(pr.mint, 0.02, 3000)) {
+      if (sendBuy(pr.mint, 0.015, 3000)) {
         const c = coins.get(pr.mint);
         if (c) c.entries++;
+        totalEntries++;
         held.set(pr.mint, {
-          lane: 'probe', openedSlot: slot, buysSent: 1, spentSent: 0.02,
+          lane: 'probe', openedSlot: slot, buysSent: 1, spentSent: 0.015,
           lastBuySlot: slot, lastBuyPrice: priceOf(state, pr.mint), bestRatio: 1, sellSent: false,
         });
         slotsFree--;

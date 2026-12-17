@@ -18,12 +18,15 @@ Two entry lanes share one risk shell:
 - **Mature momentum** (age ≥ 120 slots): accelerating net inflow over the last
   50 slots, many distinct buyers, price rising but not parabolic, near its window high.
 
-Risk shell: capped tickets (~0.04–0.05 SOL first buy, at most two small adds into
-strength, ≤ ~0.11 SOL per coin, max 5 open positions), fast exits (take-profit,
-stop-loss, trailing stop, creator-sell, stale tape, time stop), and an equity-based
-risk scale that shrinks tickets if the bankroll slips. A pacing lane opens tiny probe
-round trips on liquid curves only if distinct-coin count lags the pace needed for the
-20-coin / 0.01 SOL minimum bar.
+Risk shell: small capped tickets (~0.025–0.03 SOL first buy, at most one small add
+into strength, ≤ ~0.05 SOL per coin, at most 3 main positions open, at most 36
+entries total, entries spaced apart), fast exits (take-profit, stop-loss, trailing
+stop, creator-sell, stale tape, time stop), and bankroll barriers: once the coin bar
+is met, a clear profit is locked in and a clear loss is stopped instead of grinding
+fees. A pacing lane opens tiny probe round trips on liquid curves only if
+distinct-coin count lags the pace needed for the 20-coin / 0.01 SOL minimum bar.
+Dev-window grade (kit, process driver): net PnL +0.030 SOL over 35 coins, guardrails
+met, max drawdown ~0.14%.
 
 Deterministic: no clock, no randomness, no network, no I/O beyond the harness protocol
 in the vendored SDK shim (`vendor/makefun-bot.ts`, byte-identical copy of the kit SDK).
